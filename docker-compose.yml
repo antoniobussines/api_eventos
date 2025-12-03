@@ -1,0 +1,63 @@
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: A2A0C4L8
+      POSTGRES_DB: eventos_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d eventos_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  fastapi:
+    build: .
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:A2A0C4L8@postgres:5432/eventos_db
+      CELERY_BROKER_URL: amqp://guest:guest@rabbitmq:5672//
+      SECRET_KEY: a3f9c8d2b4e7f1a9c0d3e5f7a8b9c2d4e6f1a3b5c7d9e0f2a4b6c8d0e2f4a6b8
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  celery:
+    build: .
+    command: celery -A worker.celery_app.celery_app worker --loglevel=info
+
+    volumes:
+      - .:/app
+    environment:
+      DATABASE_URL: postgresql://postgres:A2A0C4L8@postgres:5432/eventos_db
+      CELERY_BROKER_URL: amqp://guest:guest@rabbitmq:5672//
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: always   # asegura que se reinicie si falla al inicio
+
+volumes:
+  postgres_data:
